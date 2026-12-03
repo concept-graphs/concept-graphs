@@ -20,6 +20,40 @@ def to_tensor(numpy_array, device=None):
     else:
         return torch.from_numpy(numpy_array).to(device)
 
+
+def compute_merged_index_updates(num_objects, kept_objects, merge_operations):
+    """Map every pre-merge object index to its surviving post-merge index."""
+    representative = list(range(num_objects))
+    for source_index, destination_index in merge_operations:
+        representative[source_index] = destination_index
+
+    def resolve(index):
+        visited = set()
+        while representative[index] != index:
+            if index in visited:
+                raise ValueError("Cycle detected in object merge operations")
+            visited.add(index)
+            index = representative[index]
+        return index
+
+    surviving_indices = {
+        old_index: new_index
+        for new_index, old_index in enumerate(
+            index for index, is_kept in enumerate(kept_objects) if is_kept
+        )
+    }
+
+    index_updates = []
+    for old_index in range(num_objects):
+        surviving_index = resolve(old_index)
+        if surviving_index not in surviving_indices:
+            raise ValueError(
+                f"Object {old_index} resolves to removed object {surviving_index}"
+            )
+        index_updates.append(surviving_indices[surviving_index])
+
+    return index_updates
+
 class DetectionList(list):
     def get_values(self, key, idx:int=None):
         if idx is None:

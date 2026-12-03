@@ -19,7 +19,13 @@ import torch.nn.functional as F
 import faiss
 import uuid
 
-from conceptgraph.slam.slam_classes import MapEdgeMapping, MapObjectList, DetectionList, to_tensor
+from conceptgraph.slam.slam_classes import (
+    DetectionList,
+    MapEdgeMapping,
+    MapObjectList,
+    compute_merged_index_updates,
+    to_tensor,
+)
 
 from conceptgraph.utils.ious import compute_3d_iou, compute_3d_iou_accurate_batch, compute_iou_batch
 
@@ -599,8 +605,6 @@ def merge_overlap_objects(
         len(objects), dtype=bool
     )  # Initialize all objects as 'kept' initially
     
-    index_updates = list(range(len(objects)))  # Initialize index updates with the same indices
-
     for i, j, ratio in zip(x, y, overlap_ratio):
         if ratio > merge_overlap_thresh:
             visual_sim = F.cosine_similarity(
@@ -630,18 +634,12 @@ def merge_overlap_objects(
                     )
                     kept_objects[i] = False  # Mark object i as 'merged'
                     merge_operations.append((i, j))  # Record this merge for edge updates 
-                    index_updates[i] = None  # Update index as merged
         else:
             break  # Stop processing if the current overlap ratio is below the threshold
-        
-    # Update remaining indices in index_updates
-    current_index = 0
-    for original_index, is_kept in enumerate(kept_objects):
-        if is_kept:
-            index_updates[original_index] = current_index
-            current_index += 1
-        else:
-            index_updates[original_index] = None
+
+    index_updates = compute_merged_index_updates(
+        len(objects), kept_objects, merge_operations
+    )
 
     # Create a new list of objects excluding those that were merged
     new_objects = [obj for obj, keep in zip(objects, kept_objects) if keep]
@@ -777,8 +775,8 @@ def merge_objects(
     
     # if map_edges is not None:
     if do_edges:
-        map_edges.merge_update_indices(index_updates)
         map_edges.update_objects_list(objects)
+        map_edges.merge_update_indices(index_updates)
         print("After merging:", len(objects))
 
     # if map_edges is not None:
